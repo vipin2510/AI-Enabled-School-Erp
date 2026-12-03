@@ -10,6 +10,9 @@ import {
 } from "@/app/results/shared";
 import { buildMarksheet } from "@/app/results/marksheet";
 import { ResultCardPdf } from "@/components/result-card-pdf";
+import { isKgClass, computeKgResult, KG_TERMS } from "@/lib/results-kg";
+import { buildKgMarksheet } from "@/app/results/kg-marksheet";
+import { KgResultCardPdf } from "@/components/kg-result-card-pdf";
 import { createZip, type ZipEntry } from "@/lib/zip";
 
 export const dynamic = "force-dynamic";
@@ -71,9 +74,47 @@ export async function GET(req: Request) {
   const rankById = new Map(ranked.map((s, i) => [s.id, i + 1]));
   const highestPercent = ranked.length ? (percentById.get(ranked[0].id) ?? 0) : 0;
 
+  // KG (pre-primary) classes use a different card. Rank + class-highest are
+  // computed PER TERM (the KG sheet prints a rank/highest for each terminal),
+  // from each student's grand total in that term.
+  const kg = isKgClass(klass.display_name);
+  const kgRankByTerm = new Map<string, (number | null)[]>();
+  const kgHighestByTerm: (number | null)[] = KG_TERMS.map(() => null);
+  if (kg) {
+    const kgResultById = new Map(
+      students.map((s) => [s.id, computeKgResult(subjects, marksByStudent[s.id] ?? {})]),
+    );
+    students.forEach((s) => kgRankByTerm.set(s.id, KG_TERMS.map(() => null)));
+    KG_TERMS.forEach((_, ti) => {
+      const scored = gradedStudents
+        .map((s) => ({ id: s.id, v: kgResultById.get(s.id)!.grandTermObtained[ti] }))
+        .filter((x): x is { id: string; v: number } => x.v != null)
+        .sort((a, b) => b.v - a.v);
+      scored.forEach((x, i) => {
+        kgRankByTerm.get(x.id)![ti] = i + 1;
+      });
+      kgHighestByTerm[ti] = scored.length ? scored[0].v : null;
+    });
+  }
+
   const safe = (s: string) => s.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
 
   const renderCard = (s: (typeof students)[number]) => {
+    if (kg) {
+      const data = buildKgMarksheet({
+        schoolName,
+        academicYear,
+        className: klass.display_name,
+        section,
+        studentName: s.full_name,
+        subjects,
+        marks: marksByStudent[s.id] ?? {},
+        extras: extrasByStudent[s.id] ?? {},
+        rankByTerm: kgRankByTerm.get(s.id) ?? KG_TERMS.map(() => null),
+        highestByTerm: kgHighestByTerm,
+      });
+      return renderToBuffer(KgResultCardPdf({ data }) as never);
+    }
     const data = buildMarksheet({
       schoolName,
       academicYear,
