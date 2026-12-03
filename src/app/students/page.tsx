@@ -24,12 +24,16 @@ export default async function StudentsList({
   if (q) query = query.ilike("full_name", `%${q}%`);
   if (classFilter) query = query.eq("class_id", classFilter);
 
-  const { data: students } = await query;
-  const { data: classes } = await supabase
-    .from("classes")
-    .select("id, display_name, ordinal")
-    .eq("school_id", schoolId)
-    .order("ordinal");
+  // Independent reads — the class dropdown doesn't depend on the student list,
+  // so fetch both in parallel instead of back-to-back.
+  const [{ data: students }, { data: classes }] = await Promise.all([
+    query,
+    supabase
+      .from("classes")
+      .select("id, display_name, ordinal")
+      .eq("school_id", schoolId)
+      .order("ordinal"),
+  ]);
 
   return (
     <div className="max-w-6xl">

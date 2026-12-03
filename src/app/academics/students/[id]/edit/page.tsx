@@ -18,18 +18,21 @@ export default async function EditStudentPage({
   const { id } = await params;
   const supabase = await createClient();
 
-  const { data: student } = await supabase
-    .from("students")
-    .select(
-      "id, full_name, admission_no, class_id, section, gender, blood_group, date_of_birth, father_name, father_mobile, mother_name, mother_mobile, contact_number, alt_contact, address, is_hosteller, is_new_admission, category, status, student_photo_url, parent_photo_url, bus_fee_amount"
-    )
-    .eq("school_id", schoolId)
-    .eq("id", id)
-    .single();
+  // The student row and the class/section dropdowns are independent, so load
+  // them together rather than one after the other.
+  const [{ data: student }, { classes, sectionsByClass }] = await Promise.all([
+    supabase
+      .from("students")
+      .select(
+        "id, full_name, admission_no, class_id, section, gender, blood_group, date_of_birth, father_name, father_mobile, mother_name, mother_mobile, contact_number, alt_contact, address, is_hosteller, is_new_admission, category, status, student_photo_url, parent_photo_url, bus_fee_amount"
+      )
+      .eq("school_id", schoolId)
+      .eq("id", id)
+      .single(),
+    loadClassesAndSections(schoolId),
+  ]);
 
   if (!student) notFound();
-
-  const { classes, sectionsByClass } = await loadClassesAndSections(schoolId);
 
   // Bind the student id into the update action so the form signature stays
   // (prevState, formData). `.bind` keeps it a real Server Action, which is
