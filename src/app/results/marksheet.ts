@@ -8,6 +8,8 @@ import {
   extraKey,
   aggregateForSubject,
   computeResult,
+  resultGradeFor,
+  passSupplyFail,
   hasAnyMark,
   type ExamKey,
   type MarksMap,
@@ -97,10 +99,15 @@ export function buildMarksheet(args: BuildArgs): MarksheetData {
       : [avg((a) => a.ut), avg((a) => a.iII), avg((a) => a.iii), avg((a) => a.total)],
   });
 
+  // Per-column overall percentages (one per UT / Terminal), reused by the
+  // PERCENTAGE row and the GRADE row below it.
+  const utPct = UT_KEYS.map((k) => (active.has(k) && n ? (colSum(k) / (UT_MAX * n)) * 100 : null));
+  const tPct = TERMINAL_KEYS.map((k) => (active.has(k) && n ? (colSum(k) / (TERMINAL_MAX * n)) * 100 : null));
+
   rows.push({
     label: "PERCENTAGE",
-    ut: UT_KEYS.map((k) => (active.has(k) && n ? (colSum(k) / (UT_MAX * n)) * 100 : "")),
-    terminal: TERMINAL_KEYS.map((k) => (active.has(k) && n ? (colSum(k) / (TERMINAL_MAX * n)) * 100 : "")),
+    ut: utPct.map((v) => v ?? ""),
+    terminal: tPct.map((v) => v ?? ""),
     agg: ["", "", "", graded ? result.percent : ""],
   });
 
@@ -121,7 +128,33 @@ export function buildMarksheet(args: BuildArgs): MarksheetData {
   const extraFields = extraFieldsForClass(args.className);
   extraFields.filter((f) => f.kind === "marks").forEach((f) => rows.push(extraRow(f.key)));
 
+  // GRADE — the school's letter grade per exam column (and overall), from the
+  // same percentages the row above prints. Blank for an un-entered student.
+  rows.push({
+    label: "GRADE",
+    ut: utPct.map((v) => (graded && v != null ? resultGradeFor(v) : "")),
+    terminal: tPct.map((v) => (graded && v != null ? resultGradeFor(v) : "")),
+    agg: ["", "", "", graded ? resultGradeFor(result.percent) : ""],
+  });
+
   rows.push({ label: "RANK", agg: ["", "", "", args.rank ? String(args.rank) : "-"] });
+
+  // RESULT (P/S/F) — Pass / Supply / Fail by how many subjects the student
+  // failed (a subject is failed below 40% of that terminal's max, and overall
+  // below a 33% annual aggregate). Per-terminal verdicts plus the annual one.
+  const TERMINAL_PASS = Math.round(TERMINAL_MAX * 0.4);
+  const termFailCounts = TERMINAL_KEYS.map((k) =>
+    active.has(k)
+      ? result.subjects.filter((s) => s.obtained[k] != null && (s.obtained[k] as number) < TERMINAL_PASS).length
+      : null,
+  );
+  const annualFailCount = subjectRows.filter((r) => r.agg.total != null && (r.agg.total as number) < 33).length;
+  rows.push({
+    label: "RESULT (P/S/F)",
+    terminal: termFailCounts.map((c) => (graded && c != null ? passSupplyFail(c) : "")),
+    agg: ["", "", "", graded && !scoped ? passSupplyFail(annualFailCount) : ""],
+  });
+
   rows.push({
     label: "HIGHEST MARKS IN CLASS",
     agg: ["", "", "", args.highestPercent.toFixed(2)],

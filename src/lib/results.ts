@@ -86,6 +86,30 @@ export function gradeFor(percent: number): string {
   return "E";
 }
 
+// The school's own letter scale, as printed on the physical marksheet (the
+// A+/A/B+/B/C+/C/D/F bands used in the GRADE row — distinct from the CBSE
+// `gradeFor` above). Thresholds are the school's; adjust here if they revise
+// the band cut-offs.
+export function resultGradeFor(percent: number): string {
+  if (percent >= 90) return "A+";
+  if (percent >= 80) return "A";
+  if (percent >= 70) return "B+";
+  if (percent >= 60) return "B";
+  if (percent >= 50) return "C+";
+  if (percent >= 40) return "C";
+  if (percent >= 33) return "D";
+  return "F";
+}
+
+// Pass / Supply / Fail verdict for the RESULT (P/S/F) row, by how many subjects
+// the student failed: all clear → Pass; 1–2 failed → Supply (supplementary /
+// compartment); 3 or more → Fail.
+export function passSupplyFail(failedSubjects: number): "P" | "S" | "F" {
+  if (failedSubjects <= 0) return "P";
+  if (failedSubjects <= 2) return "S";
+  return "F";
+}
+
 // Re-exported so existing results-module callers don't have to change their
 // import paths. The canonical definition lives in @/lib/academic-year.
 export { currentAcademicYear } from "@/lib/academic-year";
@@ -256,11 +280,13 @@ export function extraFieldsForClass(displayName: string): ExtraField[] {
     return [f("moral_science"), f("supw"), f("working_days"), f("days_present")];
   }
   if (lvl !== null && lvl >= 6) {
-    return [f("moral_science"), f("general_knowledge"), f("supw"), f("working_days"), f("days_present")];
+    return [f("general_knowledge"), f("moral_science"), f("supw"), f("working_days"), f("days_present")];
   }
-  // Pre-primary + classes 1–5: the full original set.
+  // Pre-primary + classes 1–5: the full set, including the dictation/handwriting
+  // marks block and the General Knowledge / Moral Science / Drawing grade rows
+  // (order matches the printed I&II / III&IV marksheet).
   return [
     f("eng_dictation"), f("eng_handwriting"), f("hin_dictation"), f("hin_handwriting"),
-    f("moral_science"), f("drawing"), f("supw"), f("working_days"), f("days_present"),
+    f("general_knowledge"), f("moral_science"), f("drawing"), f("supw"), f("working_days"), f("days_present"),
   ];
 }
