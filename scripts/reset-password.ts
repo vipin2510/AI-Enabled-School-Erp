@@ -45,15 +45,19 @@ function classify(raw: string): { email?: string; phone?: string } {
 async function main() {
   const id = classify(identifier);
 
-  const { data: list, error: listErr } = await supabase.auth.admin.listUsers();
-  if (listErr) {
-    console.error("Failed to list users:", listErr.message);
-    process.exit(1);
+  let user: Awaited<ReturnType<typeof supabase.auth.admin.listUsers>>["data"]["users"][number] | undefined;
+  for (let page = 1; !user; page++) {
+    const { data: list, error: listErr } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+    if (listErr) {
+      console.error("Failed to list users:", listErr.message);
+      process.exit(1);
+    }
+    if (list.users.length === 0) break;
+    user = list.users.find((u) =>
+      id.email ? u.email === id.email : u.phone === id.phone
+    );
+    if (list.users.length < 1000) break;
   }
-
-  const user = list.users.find((u) =>
-    id.email ? u.email === id.email : u.phone === id.phone
-  );
 
   if (!user) {
     console.error(`No auth user found for ${identifier}.`);
