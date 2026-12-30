@@ -15,6 +15,9 @@ export type BuildKgArgs = {
   studentName: string;
   subjects: { id: string; name: string }[];
   marks: MarksMap;
+  // Real per-subject max from stored marks (subjectId → max_marks); overrides
+  // the name-based max guess so Rhymes-/100 classes render correctly.
+  subjectMaxById?: Record<string, number>;
   extras: ExtrasMap;
   // Per-term rank and per-term class-highest grand total (the KG sheet prints
   // these per term, unlike the 1–12 card which ranks overall). Computed by the
@@ -25,7 +28,7 @@ export type BuildKgArgs = {
 
 // Assemble one KG student's marksheet (terminal-only, 20/30/50 aggregate).
 export function buildKgMarksheet(args: BuildKgArgs): KgMarksheetData {
-  const r = computeKgResult(args.subjects, args.marks);
+  const r = computeKgResult(args.subjects, args.marks, args.subjectMaxById);
   const g = r.graded;
   const blank3 = [null, null, null] as (number | null)[];
 

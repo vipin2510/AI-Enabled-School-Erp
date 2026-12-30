@@ -21,9 +21,17 @@ export const KG_TERMS = [
   { key: "terminal3", label: "TERM - III", weight: 50 },
 ] as const;
 
-// Per-subject max/min on the KG sheet: 100/35 for the mains, 50/20 for Rhymes.
+// Per-subject max/min guessed from the NAME, used only as a fallback when the
+// real max isn't available from the stored marks. NOTE: Rhymes is NOT universally
+// /50 — Nursery (and most branches) mark it /100 — so prefer kgMaxMinFromData.
 export function kgSubjectMaxMin(name: string): { max: number; min: number } {
   return /rhyme/i.test(name) ? { max: 50, min: 20 } : { max: 100, min: 35 };
+}
+
+// Preferred source of truth: derive max/min from the subject's actual stored
+// max_marks. Pass-min is 35 for a /100 subject, 20 for /50, else ~35%.
+export function kgMaxMinFromData(max: number): { max: number; min: number } {
+  return { max, min: max >= 100 ? 35 : max >= 50 ? 20 : Math.round(max * 0.35) };
 }
 
 export type KgSubjectResult = {
@@ -53,10 +61,15 @@ export type KgResult = {
 export function computeKgResult(
   subjects: { id: string; name: string }[],
   marks: MarksMap,
+  // Real per-subject max from the stored marks (subjectId → max_marks). When
+  // present it overrides the name-based guess, so Nursery's /100 Rhymes renders
+  // correctly (grand total /500, percentages ≤100) instead of against a /50 max.
+  subjectMaxById?: Record<string, number>,
 ): KgResult {
   let anyMark = false;
   const subjectResults: KgSubjectResult[] = subjects.map((s) => {
-    const { max, min } = kgSubjectMaxMin(s.name);
+    const dataMax = subjectMaxById?.[s.id];
+    const { max, min } = dataMax != null && dataMax > 0 ? kgMaxMinFromData(dataMax) : kgSubjectMaxMin(s.name);
     const terms = KG_TERMS.map((t) => {
       const v = marks[markKey(s.id, t.key)];
       if (v !== null && v !== undefined) anyMark = true;

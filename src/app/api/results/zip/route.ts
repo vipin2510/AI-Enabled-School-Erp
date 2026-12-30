@@ -80,9 +80,23 @@ export async function GET(req: Request) {
   const kg = isKgClass(klass.display_name);
   const kgRankByTerm = new Map<string, (number | null)[]>();
   const kgHighestByTerm: (number | null)[] = KG_TERMS.map(() => null);
+  // Real per-subject max from the stored marks (subjectId → max_marks), so the
+  // KG card's max/percentage reflect the data (e.g. Rhymes /100) rather than a
+  // name-based guess. Taken as the largest max seen for each subject's terms.
+  const subjectMaxById: Record<string, number> = {};
   if (kg) {
+    const { data: maxRows } = await supabase
+      .from("marks")
+      .select("subject_id, max_marks")
+      .eq("school_id", schoolId)
+      .in("student_id", studentIds)
+      .in("exam", KG_TERMS.map((t) => t.key));
+    for (const r of (maxRows ?? []) as { subject_id: string; max_marks: number | null }[]) {
+      const m = Number(r.max_marks ?? 0);
+      if (m > (subjectMaxById[r.subject_id] ?? 0)) subjectMaxById[r.subject_id] = m;
+    }
     const kgResultById = new Map(
-      students.map((s) => [s.id, computeKgResult(subjects, marksByStudent[s.id] ?? {})]),
+      students.map((s) => [s.id, computeKgResult(subjects, marksByStudent[s.id] ?? {}, subjectMaxById)]),
     );
     students.forEach((s) => kgRankByTerm.set(s.id, KG_TERMS.map(() => null)));
     KG_TERMS.forEach((_, ti) => {
@@ -109,6 +123,7 @@ export async function GET(req: Request) {
         studentName: s.full_name,
         subjects,
         marks: marksByStudent[s.id] ?? {},
+        subjectMaxById,
         extras: extrasByStudent[s.id] ?? {},
         rankByTerm: kgRankByTerm.get(s.id) ?? KG_TERMS.map(() => null),
         highestByTerm: kgHighestByTerm,
