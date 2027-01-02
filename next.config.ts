@@ -28,6 +28,12 @@ const nextConfig: NextConfig = {
   // Pin the workspace root to this project so Next doesn't infer the
   // parent home-directory lockfile.
   turbopack: { root: path.resolve(__dirname) },
+  // Keep @react-pdf/renderer out of the server bundle. Bundled by Turbopack it
+  // loses its internal font (AFM) / layout data, so renderToBuffer() emits a
+  // structurally-valid but BLANK PDF in production (works in dev, which bundles
+  // differently). Running it from node_modules fixes the empty result cards,
+  // receipts, ID cards, etc.
+  serverExternalPackages: ["@react-pdf/renderer"],
   // Server Actions default to a 1 MB body limit — too tight for a
   // student/parent photo plus the rest of the form fields. 3 MB leaves
   // headroom on top of the per-photo 2 MB UI cap below; anything bigger
