@@ -1,6 +1,25 @@
 import { createClient } from "@/lib/supabase/server";
 import { markKey, extraKey, type MarksMap, type ExtrasMap } from "@/lib/results";
 
+// PostgREST returns at most ~1000 rows per request. A whole section's marks
+// (students × subjects × exams) can exceed that — e.g. 27 students × 6 subjects
+// × 7 exams = 1134 — and the overflow was silently dropped, so the students
+// past row 1000 rendered BLANK result cards (and were miscounted in ranking).
+// Page through every row with an explicit, stable order.
+const PAGE_SIZE = 1000;
+async function fetchAllRows<T>(
+  build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await build(from, from + PAGE_SIZE - 1);
+    if (error || !data || data.length === 0) break;
+    out.push(...data);
+    if (data.length < PAGE_SIZE) break;
+  }
+  return out;
+}
+
 export type StudentRow = {
   id: string;
   full_name: string;
@@ -51,18 +70,22 @@ export async function loadGradesByStudent(
   if (studentIds.length === 0) return result;
 
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("co_curricular_grades")
-    .select("student_id, subject_id, grade")
-    .eq("school_id", schoolId)
-    .in("student_id", studentIds)
-    .eq("academic_year", academicYear);
-
-  for (const row of (data ?? []) as {
+  const rows = await fetchAllRows<{
     student_id: string;
     subject_id: string;
     grade: string | null;
-  }[]) {
+  }>((from, to) =>
+    supabase
+      .from("co_curricular_grades")
+      .select("student_id, subject_id, grade")
+      .eq("school_id", schoolId)
+      .in("student_id", studentIds)
+      .eq("academic_year", academicYear)
+      .order("student_id")
+      .range(from, to)
+  );
+
+  for (const row of rows) {
     if (row.grade) (result[row.student_id] ??= {})[row.subject_id] = row.grade;
   }
   return result;
@@ -79,19 +102,23 @@ export async function loadMarksByStudent(
   if (studentIds.length === 0) return result;
 
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("marks")
-    .select("student_id, subject_id, exam, marks_obtained")
-    .eq("school_id", schoolId)
-    .in("student_id", studentIds)
-    .eq("academic_year", academicYear);
-
-  for (const row of (data ?? []) as {
+  const rows = await fetchAllRows<{
     student_id: string;
     subject_id: string;
     exam: string;
     marks_obtained: number | null;
-  }[]) {
+  }>((from, to) =>
+    supabase
+      .from("marks")
+      .select("student_id, subject_id, exam, marks_obtained")
+      .eq("school_id", schoolId)
+      .in("student_id", studentIds)
+      .eq("academic_year", academicYear)
+      .order("student_id")
+      .range(from, to)
+  );
+
+  for (const row of rows) {
     (result[row.student_id] ??= {})[markKey(row.subject_id, row.exam)] =
       row.marks_obtained;
   }
@@ -111,20 +138,24 @@ export async function loadExtrasByStudent(
   if (studentIds.length === 0) return result;
 
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("report_extras")
-    .select("student_id, exam, field, value")
-    .eq("school_id", schoolId)
-    .in("student_id", studentIds)
-    .eq("academic_year", academicYear);
-  if (error || !data) return result;
-
-  for (const row of data as {
+  // fetchAllRows stops on error too, so a not-yet-migrated table just yields []
+  const rows = await fetchAllRows<{
     student_id: string;
     exam: string;
     field: string;
     value: string | null;
-  }[]) {
+  }>((from, to) =>
+    supabase
+      .from("report_extras")
+      .select("student_id, exam, field, value")
+      .eq("school_id", schoolId)
+      .in("student_id", studentIds)
+      .eq("academic_year", academicYear)
+      .order("student_id")
+      .range(from, to)
+  );
+
+  for (const row of rows) {
     if (row.value === null || row.value === "") continue;
     (result[row.student_id] ??= {})[extraKey(row.field, row.exam)] = row.value;
   }
