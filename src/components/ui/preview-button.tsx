@@ -22,6 +22,13 @@ export function PreviewButton({
   const [error, setError] = useState<string | null>(null);
 
   const run = async () => {
+    // Open the tab SYNCHRONOUSLY inside the click handler. If we call
+    // window.open() only after `await fetch(...)`, the user-activation has
+    // already been spent, so browsers (notably Edge/Chrome) block the popup
+    // and the preview comes up blank. We open about:blank now to keep the
+    // gesture, then point it at the PDF once the blob is ready. (No "noopener"
+    // — that makes window.open return null, leaving us no handle to navigate.)
+    const win = window.open("about:blank", "_blank");
     setBusy(true);
     setError(null);
     try {
@@ -38,13 +45,18 @@ export function PreviewButton({
       }
       const blob = await res.blob();
       const objectUrl = URL.createObjectURL(blob);
-      // Open in a new tab. Browsers preview PDFs inline; for other types the
-      // tab falls back to the browser's download UI.
-      window.open(objectUrl, "_blank", "noopener");
-      // Don't revoke immediately — give the new tab time to load. A short
-      // timeout keeps cleanup tidy without racing the navigation.
+      if (win) {
+        win.location.href = objectUrl;
+      } else {
+        // Popup was blocked entirely — fall back to the current tab so the
+        // user still gets their card instead of nothing.
+        window.location.href = objectUrl;
+      }
+      // Don't revoke immediately — give the tab time to load. A short timeout
+      // keeps cleanup tidy without racing the navigation.
       setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
     } catch (e) {
+      win?.close();
       setError(e instanceof Error ? e.message : "Preview failed.");
     } finally {
       setBusy(false);
